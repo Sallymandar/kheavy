@@ -12,7 +12,13 @@ export type Spend = {
   id: string;
   to: MinerId;
   amount: number;
+  at: number;
 };
+
+export function shortAddress(address: string): string {
+  if (address.length <= 22) return address;
+  return `${address.slice(0, 14)}…${address.slice(-4)}`;
+}
 
 export function roundKas(value: number): number {
   return Math.round(value * 10000) / 10000;
@@ -24,6 +30,20 @@ export function spentTotal(spends: Spend[]): number {
 
 export function spendable(earned: number, spends: Spend[]): number {
   return roundKas(earned - spentTotal(spends));
+}
+
+export function holdings(earned: Record<MinerId, number>, spends: Spend[]): Record<MinerId, number> {
+  const held: Record<MinerId, number> = {
+    you: earned.you,
+    north: earned.north,
+    east: earned.east,
+    west: earned.west,
+  };
+  for (const spend of spends) {
+    held.you = roundKas(held.you - spend.amount);
+    held[spend.to] = roundKas(held[spend.to] + spend.amount);
+  }
+  return held;
 }
 
 export function pendingYou(derived: Derived): number {

@@ -10,12 +10,14 @@ export function WalletPanel({
   pending,
   credits,
   spends,
+  blockN,
   onSend,
 }: {
   balance: number;
   pending: number;
   credits: Credit[];
   spends: Spend[];
+  blockN: (id: string) => number;
   onSend: (to: MinerId, amount: number) => string | null;
 }) {
   const [to, setTo] = useState<MinerId>("north");
@@ -32,6 +34,26 @@ export function WalletPanel({
       setNotice("Copy failed. Select the address and copy it yourself.");
     }
   }
+
+  const activity = [
+    ...spends.map((spend) => ({
+      key: spend.id,
+      n: spend.at + 0.1,
+      move: "Sent",
+      detail: `To ${MINERS[spend.to].name}`,
+      amount: -spend.amount,
+    })),
+    ...credits.map((credit) => ({
+      key: `${credit.paidBy}-${credit.blockId}-${credit.reason}`,
+      n: blockN(credit.paidBy),
+      move: credit.reason === "red" ? "Red reward" : "Coinbase",
+      detail:
+        credit.reason === "red"
+          ? `You merged reds in ${credit.paidBy}`
+          : `Block ${credit.blockId} paid by ${credit.paidBy}`,
+      amount: credit.amount,
+    })),
+  ].sort((a, b) => b.n - a.n);
 
   return (
     <section className="flex flex-col gap-4">
@@ -109,29 +131,21 @@ export function WalletPanel({
             </tr>
           </thead>
           <tbody>
-            {credits.length === 0 && spends.length === 0 ? (
+            {activity.length === 0 ? (
               <tr className="border-t border-border">
                 <td className="px-3 py-3 text-muted" colSpan={3}>
                   No payments yet. Run the network and wait for a merge.
                 </td>
               </tr>
             ) : null}
-            {[...spends].reverse().map((spend) => (
-              <tr key={spend.id} className="border-t border-border">
-                <td className="px-3 py-3 text-fg">Sent</td>
-                <td className="px-3 py-3 text-muted">To {MINERS[spend.to].name}</td>
-                <td className="num px-3 py-3 font-mono text-danger">−{spend.amount.toFixed(4)}</td>
-              </tr>
-            ))}
-            {[...credits].reverse().map((credit) => (
-              <tr key={`${credit.paidBy}-${credit.blockId}-${credit.reason}`} className="border-t border-border">
-                <td className="px-3 py-3 text-fg">{credit.reason === "red" ? "Red reward" : "Coinbase"}</td>
-                <td className="px-3 py-3 text-muted">
-                  {credit.reason === "red"
-                    ? `You merged reds in ${credit.paidBy}`
-                    : `Block ${credit.blockId} paid by ${credit.paidBy}`}
+            {activity.map((row) => (
+              <tr key={row.key} className="border-t border-border">
+                <td className="px-3 py-3 text-fg">{row.move}</td>
+                <td className="px-3 py-3 text-muted">{row.detail}</td>
+                <td className={`num px-3 py-3 font-mono ${row.amount < 0 ? "text-danger" : "text-gold"}`}>
+                  {row.amount < 0 ? "−" : "+"}
+                  {Math.abs(row.amount).toFixed(4)}
                 </td>
-                <td className="num px-3 py-3 font-mono text-gold">+{credit.amount.toFixed(4)}</td>
               </tr>
             ))}
           </tbody>

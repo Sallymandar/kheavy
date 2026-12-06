@@ -5,8 +5,10 @@ import { DagView } from "@/components/dag-view";
 import { WalletPanel } from "@/components/wallet-panel";
 import {
   ADDRESSES,
+  holdings,
   parseAmount,
   pendingYou,
+  shortAddress,
   spendable,
   yourCredits,
   type Spend,
@@ -15,9 +17,11 @@ import {
   MAX_BLOCKS,
   MAX_PARENTS,
   MINERS,
+  LANES,
   type MinerId,
   type RawBlock,
   derive,
+  chainMerge,
   explain,
   opening,
   publishLate,
@@ -41,12 +45,13 @@ type State = {
   full: boolean;
   tab: Tab;
   spends: Spend[];
+  fresh: string | null;
 };
 
 const INTRO: Wire[] = [
   { dir: "out", text: 'mining.subscribe ["kheavy-bench/1.0"]' },
   { dir: "in", text: "subscribe ok  extranonce=ae01" },
-  { dir: "out", text: `mining.authorize ${ADDRESSES.you}` },
+  { dir: "out", text: `mining.authorize ${shortAddress(ADDRESSES.you)}` },
   { dir: "in", text: "authorized" },
   { dir: "in", text: "mining.notify job=f parents=d,e" },
   { dir: "note", text: "synced 7 blocks. west/e is red at k=2" },
@@ -68,6 +73,7 @@ function init(): State {
     full: false,
     tab: "net",
     spends: [],
+    fresh: null,
   };
 }
 
@@ -95,7 +101,7 @@ function linesFor(events: { id: string; miner: MinerId; parents: string[]; color
     if (event.miner === "you") {
       wires.push({
         dir: "out",
-        text: `mining.submit ${ADDRESSES.you} job=${event.id} nonce=${event.n}`,
+        text: `mining.submit ${shortAddress(ADDRESSES.you)} job=${event.id} nonce=${event.n}`,
       });
       wires.push({
         dir: "in",
@@ -125,6 +131,7 @@ function reduce(state: State, action: Action): State {
           id: `s${state.spends.length + 1}`,
           to: action.to,
           amount: action.amount,
+          at: state.seq,
         }),
       };
     case "select":
@@ -149,6 +156,7 @@ function reduce(state: State, action: Action): State {
         raw: result.raw,
         seq: result.seq,
         selected: result.events[0]?.id ?? state.selected,
+        fresh: result.events.at(-1)?.id ?? state.fresh,
         full: result.raw.length >= MAX_BLOCKS,
         running: result.raw.length >= MAX_BLOCKS ? false : state.running,
         wires: push(state.wires, [
@@ -164,6 +172,8 @@ function reduce(state: State, action: Action): State {
         ...state,
         raw: result.raw,
         seq: result.seq,
+        selected: result.events.at(-1)?.id ?? state.selected,
+        fresh: result.events.at(-1)?.id ?? state.fresh,
         full: result.raw.length >= MAX_BLOCKS,
         running: result.raw.length >= MAX_BLOCKS ? false : state.running,
         wires: push(state.wires, linesFor(result.events)),
@@ -179,6 +189,15 @@ export function Bench() {
   const derived = useMemo(() => derive(state.raw, state.k), [state.raw, state.k]);
   const ledger = useMemo(() => totals(derived), [derived]);
   const balance = spendable(ledger.you.kas, state.spends);
+  const held = holdings(
+    {
+      you: ledger.you.kas,
+      north: ledger.north.kas,
+      east: ledger.east.kas,
+      west: ledger.west.kas,
+    },
+    state.spends,
+  );
   const pending = pendingYou(derived);
   const incoming = yourCredits(derived.credits);
   const blues = derived.views.filter((block) => derived.color.get(block.id) === "blue").length;
@@ -202,7 +221,7 @@ export function Bench() {
         </div>
         <button
           type="button"
-          className="num font-mono text-sm text-gold"
+          className="press num font-mono text-sm text-gold"
           onClick={() => dispatch({ type: "tab", tab: "wallet" })}
         >
           Wallet {balance.toFixed(4)} KAS
@@ -210,11 +229,14 @@ export function Bench() {
       </header>
 
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Stat label="Blocks" value={String(derived.views.length)} />
+        <Stat label="Blocks" value={String(derived.views.length)} live={state.running} />
         <Stat label="Blue" value={String(blues)} />
         <Stat label="Red" value={String(reds)} />
         <Stat label="k" value={String(state.k)} />
       </dl>
+      <p className="num break-words font-mono text-sm text-muted">
+        {LANES.map((id) => `${MINERS[id].name} ${held[id].toFixed(2)}`).join("   ·   ")}
+      </p>
 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Protocol views">
         <TabButton active={state.tab === "net"} icon={<GitBranch className="size-4" />} onClick={() => dispatch({ type: "tab", tab: "net" })}>
@@ -236,21 +258,30 @@ export function Bench() {
           <DagView
             derived={derived}
             selected={state.selected}
+            fresh={state.fresh}
+            tipId={derived.tipId}
+            against={chainMerge(state.selected, derived)?.entry.against ?? []}
             onSelect={(id) => dispatch({ type: "select", id })}
           />
           <div className="flex flex-wrap gap-3 text-sm text-muted">
             <Legend swatch="bg-primary" label="Blue, paid" />
             <Legend swatch="bg-danger" label="Red, forfeited" />
-            <Legend swatch="border border-primary bg-surface" label="Tip, unpaid" />
-            <span>Solid edge is the selected parent. Dashed is a merge.</span>
+            <Legend swatch="border border-primary bg-surface" label="Unpaid" />
+            <Legend swatch="border border-danger bg-transparent" label="In the anticone" />
+            <span>The teal ring is the selected chain. A coral ring is a blue block beside the one you selected.</span>
           </div>
+          <article className="rounded-lg border border-border bg-surface p-4">
+            <h2 className="font-mono text-sm text-primary">Block {state.selected}</h2>
+            <SelectedFacts id={state.selected} derived={derived} k={state.k} />
+            <p className="mt-3 text-sm leading-6 text-fg">{explain(state.selected, derived, state.k)}</p>
+          </article>
 
           <div className="grid min-w-0 gap-4 lg:grid-cols-[1fr_18rem]">
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  className="inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-bg disabled:opacity-50"
+                  className="press inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-bg disabled:opacity-50"
                   disabled={state.full}
                   onClick={() => dispatch({ type: "toggle" })}
                 >
@@ -259,7 +290,15 @@ export function Bench() {
                 </button>
                 <button
                   type="button"
-                  className="h-11 rounded-lg border border-border bg-surface px-4 text-sm text-fg disabled:opacity-50"
+                  className="press h-11 rounded-lg border border-border bg-surface px-4 text-sm text-fg disabled:opacity-50"
+                  disabled={state.full || state.running}
+                  onClick={() => dispatch({ type: "tick" })}
+                >
+                  Step
+                </button>
+                <button
+                  type="button"
+                  className="press h-11 rounded-lg border border-border bg-surface px-4 text-sm text-fg disabled:opacity-50"
                   disabled={state.full}
                   onClick={() => dispatch({ type: "late" })}
                 >
@@ -267,7 +306,7 @@ export function Bench() {
                 </button>
                 <button
                   type="button"
-                  className="inline-flex h-11 items-center gap-2 rounded-lg border border-border px-4 text-sm text-fg"
+                  className="press inline-flex h-11 items-center gap-2 rounded-lg border border-border px-4 text-sm text-fg"
                   onClick={() => dispatch({ type: "reset" })}
                 >
                   <RotateCcw className="size-4" />
@@ -289,7 +328,10 @@ export function Bench() {
                   />
                 </label>
                 <label className="flex flex-col gap-2 text-sm">
-                  <span className="text-muted">GHOSTDAG k · {state.k}</span>
+                  <span className="text-muted">
+                    GHOSTDAG k · {state.k}
+                    {reds === 0 ? ". every merge fits" : `. ${reds} red`}
+                  </span>
                   <input
                     type="range"
                     min={1}
@@ -299,10 +341,6 @@ export function Bench() {
                   />
                 </label>
               </div>
-              <article className="rounded-lg border border-border bg-surface p-4">
-                <h2 className="font-mono text-sm text-primary">Block {state.selected}</h2>
-                <p className="mt-2 text-sm leading-6 text-fg">{explain(state.selected, derived, state.k)}</p>
-              </article>
             </div>
             <div className="flex max-h-80 flex-col rounded-lg border border-border bg-surface">
               <h2 className="border-b border-border px-3 py-2 font-mono text-sm text-muted">stratum</h2>
@@ -336,6 +374,7 @@ export function Bench() {
           pending={pending}
           credits={incoming}
           spends={state.spends}
+          blockN={(id) => derived.byId.get(id)?.n ?? 0}
           onSend={(to, raw) => {
             const amount = parseAmount(String(raw));
             if (amount === null) return "Enter an amount greater than zero.";
@@ -356,7 +395,8 @@ export function Bench() {
                   <th className="px-3 py-3 font-medium">Blues paid</th>
                   <th className="px-3 py-3 font-medium">Reds</th>
                   <th className="px-3 py-3 font-medium">Unpaid</th>
-                  <th className="px-3 py-3 font-medium">KAS</th>
+                  <th className="px-3 py-3 font-medium">Mined</th>
+                  <th className="px-3 py-3 font-medium">Held</th>
                 </tr>
               </thead>
               <tbody>
@@ -366,7 +406,8 @@ export function Bench() {
                     <td className="num px-3 py-3 font-mono">{ledger[id].blue}</td>
                     <td className="num px-3 py-3 font-mono">{ledger[id].red}</td>
                     <td className="num px-3 py-3 font-mono">{ledger[id].unpaid}</td>
-                    <td className="num px-3 py-3 font-mono text-gold">{ledger[id].kas.toFixed(4)}</td>
+                    <td className="num px-3 py-3 font-mono">{ledger[id].kas.toFixed(4)}</td>
+                    <td className="num px-3 py-3 font-mono text-gold">{held[id].toFixed(4)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -400,10 +441,49 @@ export function Bench() {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function SelectedFacts({
+  id,
+  derived,
+  k,
+}: {
+  id: string;
+  derived: ReturnType<typeof derive>;
+  k: number;
+}) {
+  const view = derived.byId.get(id);
+  if (!view) return null;
+  const color = derived.color.get(id) ?? "tip";
+  const paid = derived.credits.find((credit) => credit.reason === "blue" && credit.blockId === id);
+  const entry = chainMerge(id, derived)?.entry;
+  const pay =
+    color === "red" ? "forfeited" : paid ? `${paid.amount.toFixed(4)} KAS` : "unpaid";
+  return (
+    <p className="mt-2 flex flex-wrap gap-2">
+      <Fact>{color}</Fact>
+      <Fact>blue score {view.blueScore}</Fact>
+      <Fact>k {k}</Fact>
+      {entry ? (
+        <Fact>
+          anticone {entry.anticone}
+          {entry.against.length ? ` · ${entry.against.join(" ")}` : ""}
+        </Fact>
+      ) : null}
+      <Fact>{pay}</Fact>
+    </p>
+  );
+}
+
+function Fact({ children }: { children: ReactNode }) {
+  return <span className="rounded-md border border-border px-2 py-1 font-mono text-sm text-muted">{children}</span>;
+}
+
+function Stat({ label, value, live }: { label: string; value: string; live?: boolean }) {
   return (
     <div className="rounded-lg border border-border bg-surface px-3 py-3">
-      <dt className="text-sm text-muted">{label}</dt>
+      <dt className="flex items-center gap-2 text-sm text-muted">
+        {live ? <span className="live-dot size-2 rounded-full bg-primary" /> : null}
+        {label}
+      </dt>
       <dd className="num mt-1 font-mono text-lg text-fg">{value}</dd>
     </div>
   );
@@ -436,8 +516,8 @@ function TabButton({
       aria-selected={active}
       className={
         active
-          ? "inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-bg"
-          : "inline-flex h-11 items-center gap-2 rounded-lg border border-border bg-surface px-4 text-sm text-fg"
+          ? "press inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-bg"
+          : "press inline-flex h-11 items-center gap-2 rounded-lg border border-border bg-surface px-4 text-sm text-fg"
       }
       onClick={onClick}
     >

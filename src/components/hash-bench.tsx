@@ -32,6 +32,12 @@ export function HashBench() {
   const hit = trace ? meetsTarget(trace.heavy, bits) : false;
 
   useEffect(() => {
+    return () => {
+      stop.current = true;
+    };
+  }, []);
+
+  useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !matrix) return;
     const ctx = canvas.getContext("2d");
@@ -179,7 +185,7 @@ export function HashBench() {
               title="cSHAKE256 · HeavyHash"
               body={hit ? `At or below the ${bits}-bit target.` : `Above the ${bits}-bit target.`}
               hex={trace ? powHex(trace.heavy) : "—"}
-              ok={hit}
+              mark={hit ? "hit" : "miss"}
             />
           </ol>
         </div>
@@ -196,13 +202,13 @@ function Stage({
   title,
   body,
   hex,
-  ok,
+  mark,
 }: {
   n: string;
   title: string;
   body: string;
   hex: string;
-  ok?: boolean;
+  mark?: "hit" | "miss";
 }) {
   return (
     <li className="rounded-lg border border-border bg-surface px-3 py-3">
@@ -211,7 +217,8 @@ function Stage({
           <span className="mr-2 font-mono text-primary">{n}</span>
           {title}
         </h3>
-        {ok ? <span className="font-mono text-sm text-gold">hit</span> : null}
+        {mark === "hit" ? <span className="font-mono text-sm text-gold">hit</span> : null}
+        {mark === "miss" ? <span className="font-mono text-sm text-muted">miss</span> : null}
       </div>
       <p className="mt-1 text-sm text-muted">{body}</p>
       <p className="num mt-2 break-all font-mono text-sm text-fg">{hex}</p>

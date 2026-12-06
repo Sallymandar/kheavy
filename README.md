@@ -13,9 +13,9 @@ Open the local URL the dev server prints.
 
 ## What the tabs do
 
-- **Network.** A blockDAG. Blue blocks are paid. Red blocks forfeit their subsidy to whoever merged them. Drag `k` and the colors change.
+- **Network.** A blockDAG. Blue blocks are accepted. Red blocks forfeit their subsidy to whoever merged them. A teal ring marks the selected chain. Step adds one block, or run the network. Drag `k` and the colors change.
 - **kHeavyHash.** The hash stages: pre-PoW hash, the 64×64 matrix, the heavy hash, then a nonce grind against a toy target.
-- **Coinbase.** Who got paid, and which blocks are still unpaid tips.
+- **Coinbase.** Who got paid for mining, and what each miner holds after wallet sends.
 - **Wallet.** Your bench address, spendable balance, and sends to the other miners.
 
 Mainnet is 10 blocks a second, `k = 124`, and up to 16 parents. This bench uses the `k` you set, 3 parents, and one merge at a time.

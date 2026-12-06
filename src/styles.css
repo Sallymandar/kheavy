@@ -59,8 +59,42 @@
   height: 8rem;
 }
 
+.press {
+  transition: scale 150ms ease-out;
+}
+
+.press:active:not(:disabled) {
+  scale: 0.96;
+}
+
+.live-dot {
+  animation: live 1.4s ease-in-out infinite;
+}
+
+.block-arrive {
+  animation: arrive 420ms ease-out;
+}
+
+@keyframes live {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .live-dot {
+  .live-dot,
+  .block-arrive,
+  .press {
     animation: none;
+    transition: none;
   }
 }

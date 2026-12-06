@@ -20,6 +20,8 @@ export type RawBlock = {
 export type MergeEntry = {
   id: string;
   anticone: number;
+  /** Blue blocks sitting beside this one when it was scored. */
+  against: string[];
   blue: boolean;
 };
 
@@ -135,15 +137,16 @@ export function derive(raw: RawBlock[], k: number): Derived {
     const mergeset: MergeEntry[] = [];
     for (const id of mergesetIds) {
       const cHist = history.get(id)!;
-      let anticone = 0;
+      const against: string[] = [];
       for (const blueId of blues) {
         if (cHist.has(blueId)) continue;
         if (history.get(blueId)!.has(id)) continue;
-        anticone++;
+        against.push(blueId);
       }
+      const anticone = against.length;
       const blue = anticone <= k;
       if (blue) blues.add(id);
-      mergeset.push({ id, anticone, blue });
+      mergeset.push({ id, anticone, against, blue });
     }
     blues.add(block.id);
     blueSet.set(block.id, blues);
@@ -362,16 +365,26 @@ export function totals(derived: Derived): Record<
   return rows;
 }
 
+export function chainMerge(id: string, derived: Derived): { entry: MergeEntry; by: string } | undefined {
+  for (const chainId of derived.chain) {
+    const entry = derived.byId.get(chainId)?.mergeset.find((item) => item.id === id);
+    if (entry) return { entry, by: chainId };
+  }
+  return undefined;
+}
+
 export function explain(id: string, derived: Derived, k: number): string {
   const view = derived.byId.get(id);
   if (!view) return "";
   const color = derived.color.get(id);
   const paid = derived.credits.find((c) => c.reason === "blue" && c.blockId === id);
   if (color === "red") {
-    const merger = derived.views.find((v) => v.mergeset.some((e) => e.id === id && !e.blue));
-    const entry = merger?.mergeset.find((e) => e.id === id);
+    const found = chainMerge(id, derived);
+    const entry = found?.entry;
+    const merger = found ? derived.byId.get(found.by) : undefined;
     const who = merger ? MINERS[merger.miner].name : "the merger";
-    return `${MINERS[view.miner].name} pointed ${view.id} at ${view.parents.join(", ")}, missing the blocks mined beside it. ${entry ? `${entry.anticone} blue blocks sat in its anticone` : "Its anticone was too wide"}, and k is ${k}, so the chain colored it red. ${MINERS[view.miner].name} is not paid. ${who} takes that subsidy.`;
+    const listed = entry?.against.length ? entry.against.join(", ") : "those blues";
+    return `${MINERS[view.miner].name} pointed ${view.id} at ${view.parents.join(", ")}, missing the blocks mined beside it. ${listed} sat in its anticone${entry ? ` (${entry.anticone})` : ""}, and k is ${k}, so the chain colored it red. ${MINERS[view.miner].name} is not paid. ${who} takes that subsidy.`;
   }
   if (paid) {
     return `${MINERS[view.miner].name}'s block ${view.id} is blue. ${paid.amount.toFixed(4)} KAS is paid in ${paid.paidBy}'s coinbase, not in ${view.id} itself. Blue score ${view.blueScore}.`;

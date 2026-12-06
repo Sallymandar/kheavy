@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0c1211;
+  --color-surface: #141c1a;
+  --color-surface-2: #1c2724;
+  --color-fg: #e7f2ee;
+  --color-muted: #8aa39a;
+  --color-primary: #3dbeab;
+  --color-gold: #e8b15a;
+  --color-danger: #d4654a;
+  --color-border: #2a3a36;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --radius-lg: 0.75rem;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  input[type="range"] {
+    accent-color: var(--color-primary);
+    width: 100%;
+  }
+}
+
+@utility num {
+  font-variant-numeric: tabular-nums;
+}
+
+.matrix-canvas {
+  image-rendering: pixelated;
+  width: 8rem;
+  height: 8rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot {
+    animation: none;
+  }
+}
